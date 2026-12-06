@@ -19,7 +19,7 @@ import { EgressProxy } from './egress-proxy.js';
 import { realGDrive, runUpload, type EndpointGuard, type GDriveOps } from './upload.js';
 import { TrackerSync, type TrackerEngine } from './trackers.js';
 import type { FetchOptions } from '../lib/trackerlist.js';
-import { reconcileVpn } from './vpn.js';
+import { newStallSwitchState, reconcileVpn } from './vpn.js';
 
 export interface WorkerDeps {
   db: Db;
@@ -88,6 +88,7 @@ export class Worker {
   private lastDiskCheck = new Map<number, number>();
   private diskChecked = new Set<number>();
   private vpnApplied = false;
+  private readonly stallSwitch = newStallSwitchState();
   private lastStray = 0;
   /** Torrent id -> category hashes present just before its first add (until the engine lists it): anything new afterwards is blamed on it. */
   private addBefore = new Map<number, Set<string>>();
@@ -180,7 +181,11 @@ export class Worker {
   async reconcileVpn(): Promise<void> {
     try {
       const traffic = (this.db.prepare("SELECT COUNT(*) AS n FROM torrents WHERE state IN ('pending','downloading')").get() as { n: number }).n > 0;
-      await reconcileVpn({ db: this.db, config: this.d.config, vpn: this.d.vpn, log: this.log }, traffic);
+      const reannounce = this.d.downloader.reannounceAll?.bind(this.d.downloader);
+      await reconcileVpn({
+        db: this.db, config: this.d.config, vpn: this.d.vpn, log: this.log, stall: this.stallSwitch,
+        afterStallSwitch: reannounce ? () => reannounce() : undefined,
+      }, traffic);
       this.vpnApplied = true;
     } catch (err) {
       // Not applied yet (sidecar still starting): retry in ~3 s instead of waiting a full interval.
@@ -359,6 +364,8 @@ export class Worker {
         if (st.state !== 'completed' && st.totalSize > 0 && (await this.diskTooSmall(t, st.totalSize, st.progress))) return;
         const done = st.state === 'completed';
         const progress = done ? 1 : st.progress;
+        // Peer traffic through the tunnel (the VPN stall switch's clock; see StallSwitchState).
+        if (done || st.dlSpeed > 0 || progress > t.progress || t.stage === 'metadata') this.stallSwitch.lastActivityAt = this.nowSec();
         db.prepare(
           `UPDATE torrents SET name = ?, total_size = ?, progress = ?, dl_speed = ?, state = ?, completed_at = ?,
              stage = ?, seeds = ?, peers = ?, seeds_total = ?,

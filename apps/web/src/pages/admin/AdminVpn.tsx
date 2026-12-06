@@ -40,9 +40,11 @@ function SettingsCard() {
   const [mode, setMode] = useState<SettingsDto['vpn.mode']>('off');
   const [rotation, setRotation] = useState<SettingsDto['vpn.rotation']>('manual');
   const [minutes, setMinutes] = useState('360');
+  const [stallMinutes, setStallMinutes] = useState('15');
   useEffect(() => {
     if (!q.data) return;
     setMode(q.data['vpn.mode']); setRotation(q.data['vpn.rotation']); setMinutes(String(q.data['vpn.rotationMinutes']));
+    setStallMinutes(String(q.data['vpn.stallSwitchMinutes']));
   }, [q.data]);
   const save = useMutation({
     mutationFn: () => {
@@ -51,6 +53,7 @@ function SettingsCard() {
       if (mode !== cur['vpn.mode']) patch['vpn.mode'] = mode;
       if (rotation !== cur['vpn.rotation']) patch['vpn.rotation'] = rotation;
       if (rotation === 'interval' && Number(minutes) !== cur['vpn.rotationMinutes']) patch['vpn.rotationMinutes'] = Number(minutes);
+      if (Number(stallMinutes) !== cur['vpn.stallSwitchMinutes']) patch['vpn.stallSwitchMinutes'] = Number(stallMinutes);
       return endpoints.admin.updateSettings(patch);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-settings'] }); qc.invalidateQueries({ queryKey: ['vpn-status'] }); toast('ok', 'VPN settings saved'); },
@@ -76,6 +79,9 @@ function SettingsCard() {
             {(id) => <input id={id} type="number" min={1} className="input" value={minutes} onChange={(e) => setMinutes(e.target.value)} />}
           </Field>
         )}
+        <Field label="Switch on stalled downloads (minutes)" hint="Move to another config when no download progressed for this long although their swarms have seeds. 0 = never.">
+          {(id) => <input id={id} type="number" min={0} max={525600} step={1} required className="input" value={stallMinutes} onChange={(e) => setStallMinutes(e.target.value)} />}
+        </Field>
       </div>
       <ErrorNote error={save.error} />
       <Button type="submit" variant="primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save VPN settings'}</Button>

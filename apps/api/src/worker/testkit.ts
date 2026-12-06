@@ -58,6 +58,8 @@ export class FakeDownloader implements Downloader {
   items = new Map<string, DownloadStatus>();
   added: DownloadAddInput[] = [];
   removed: { ref: string; deleteData: boolean }[] = [];
+  reannounces = 0;
+  async reannounceAll(): Promise<void> { this.reannounces++; }
   async add(i: DownloadAddInput): Promise<void> {
     this.added.push(i);
     if (!this.items.has(i.id)) {

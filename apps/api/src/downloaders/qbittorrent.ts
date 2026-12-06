@@ -167,6 +167,10 @@ export class QbittorrentDownloader implements Downloader {
     return list.map((x) => x.hash.toLowerCase());
   }
 
+  async reannounceAll(): Promise<void> {
+    await this.call('/torrents/reannounce', this.form({ hashes: 'all' }));
+  }
+
   async remove(ref: string, deleteData: boolean): Promise<void> {
     await this.call('/torrents/delete', this.form({ hashes: ref.toLowerCase(), deleteFiles: deleteData ? 'true' : 'false' }));
   }

@@ -4,7 +4,7 @@ import { DEFAULT_LISTEN_PORT, enginePatch, engineToForm, limitsPatch, limitsToFo
 
 const GB = 1024 ** 3;
 const settings = (o: Partial<SettingsDto> = {}): SettingsDto => ({
-  'vpn.mode': 'off', 'vpn.rotation': 'manual', 'vpn.rotationMinutes': 360, 'vpn.activeConfigId': null,
+  'vpn.mode': 'off', 'vpn.rotation': 'manual', 'vpn.rotationMinutes': 360, 'vpn.stallSwitchMinutes': 15, 'vpn.activeConfigId': null,
   'limits.maxActiveJobsPerUser': 5, 'limits.maxTorrentBytes': 0, 'limits.minFreeDiskBytes': 2 * GB, 'seeding.ratio': 0,
   'google.oauthClientId': '', 'google.oauthClientSecret': '',
   'cleanup.failedGraceMinutes': 60, 'cleanup.deleteRemoteOnJobDelete': false, 'limits.metadataTimeoutMinutes': 30, 'seeding.maxMinutes': 0, ...o,

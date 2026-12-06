@@ -15,6 +15,7 @@ const settingsSchema = z.object({
   'vpn.mode': z.enum(['off', 'required']),
   'vpn.rotation': z.enum(['manual', 'interval', 'on-failure']),
   'vpn.rotationMinutes': z.number().int().min(1).max(525_600),
+  'vpn.stallSwitchMinutes': z.number().int().min(0).max(525_600),
   'limits.maxActiveJobsPerUser': z.number().int().min(1).max(1000),
   'limits.maxTorrentBytes': z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   'limits.minFreeDiskBytes': z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
