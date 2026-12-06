@@ -92,7 +92,7 @@ describe('admin settings', () => {
     expect((await env.call(root, 'PUT', '/api/admin/settings', { 'vpn.rotationMinutes': 0 })).statusCode).toBe(400);
     expect((await env.call(root, 'PUT', '/api/admin/settings', { 'vpn.mode': 'required' })).statusCode).toBe(409);
 
-    for (const bad of [{ 'cleanup.failedGraceMinutes': -1 }, { 'limits.metadataTimeoutMinutes': 1.5 }, { 'seeding.maxMinutes': 'x' }, { 'seeding.maxMinutes': 10_000_000 }]) {
+    for (const bad of [{ 'cleanup.failedGraceMinutes': -1 }, { 'limits.metadataTimeoutMinutes': 1.5 }, { 'seeding.maxMinutes': 'x' }, { 'seeding.maxMinutes': 10_000_000 }, { 'vpn.stallSwitchMinutes': -1 }, { 'vpn.stallSwitchMinutes': 2.5 }, { 'vpn.stallSwitchMinutes': 525_601 }]) {
       expect((await env.call(root, 'PUT', '/api/admin/settings', bad)).statusCode, JSON.stringify(bad)).toBe(400);
     }
     const fresh = (await env.call(root, 'GET', '/api/admin/settings')).json();
@@ -101,6 +101,8 @@ describe('admin settings', () => {
     expect(lim.statusCode).toBe(200);
     expect(lim.json()).toMatchObject({ 'cleanup.failedGraceMinutes': 15, 'limits.metadataTimeoutMinutes': 0, 'seeding.maxMinutes': 90 });
     expect(getSetting(env.db, 'seeding.maxMinutes')).toBe(90);
+    expect(fresh['vpn.stallSwitchMinutes']).toBe(15);
+    expect((await env.call(root, 'PUT', '/api/admin/settings', { 'vpn.stallSwitchMinutes': 0 })).json()['vpn.stallSwitchMinutes']).toBe(0);
 
     // google keys and activeConfigId are ignored
     const ignored = await env.call(root, 'PUT', '/api/admin/settings', { 'google.oauthClientSecret': 'x', 'vpn.activeConfigId': 9, 'limits.maxActiveJobsPerUser': 7 });

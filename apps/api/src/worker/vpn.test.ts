@@ -3,8 +3,8 @@ import { encrypt } from '../lib/crypto.js';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { now } from '../lib/types.js';
 import { Worker } from './loop.js';
-import { FakeDownloader, FakeVpn, makeEnv, SECRET, silent } from './testkit.js';
-import { reconcileVpn } from './vpn.js';
+import { addDest, addJob, addTorrent, addUser, FakeDownloader, FakeVpn, makeEnv, SECRET, silent } from './testkit.js';
+import { newStallSwitchState, reconcileVpn, stallSwitchDue } from './vpn.js';
 import { acquireVpnLock, releaseVpnLock, VpnHttpError } from '../lib/vpn.js';
 
 function setup(rotation: 'manual' | 'interval' | 'on-failure') {
@@ -209,5 +209,154 @@ describe('vpn reconcile', () => {
       await s.run();
       expect(s.vpn.modes).toContain('off');
     });
+  });
+});
+
+describe('vpn stall switch', () => {
+  const MIN = 60;
+  function stallSetup(rotation: 'manual' | 'interval' | 'on-failure' = 'manual') {
+    const s = setup(rotation);
+    const stall = newStallSwitchState(now() - 40 * MIN); // no peer traffic for 40 minutes
+    const a = s.add('a', now() - 40 * MIN);
+    const b = s.add('b', now() - 3600 * 24);
+    setSetting(s.db, 'vpn.activeConfigId', a);
+    s.vpn.status_ = { ...s.vpn.status_, connected: true, name: 'a', lastHandshakeSec: 5 };
+    // A download fetching for 35 minutes whose swarm has seeds.
+    const t = addTorrent(s.db, 'a'.repeat(40));
+    s.db.prepare(`UPDATE torrents SET state = 'downloading', stage = 'stalled', progress = 0.3, dl_speed = 0, seeds_total = 150, progress_at = ? WHERE id = ?`)
+      .run(now() - 35 * MIN, t);
+    let reannounces = 0;
+    const runS = () => reconcileVpn({ db: s.db, config: s.config, vpn: s.vpn, log: silent, stall, afterStallSwitch: async () => { reannounces++; } }, true);
+    const setT = (sql: string, ...args: unknown[]) => s.db.prepare(`UPDATE torrents SET ${sql} WHERE id = ?`).run(...args, t);
+    const age = (id: number, minutes: number) => s.db.prepare('UPDATE vpn_configs SET last_used_at = ? WHERE id = ?').run(now() - minutes * MIN, id);
+    return { ...s, stall, a, b, t, runS, setT, age, reannounces: () => reannounces };
+  }
+
+  it('switches to another config and reannounces when downloads stalled with seeds in the swarm, even in manual rotation', async () => {
+    const s = stallSetup('manual');
+    expect(stallSwitchDue(s.db, now(), s.stall.lastActivityAt)).toBe(true);
+    await s.runS();
+    expect(s.vpn.connects).toEqual(['b']);
+    expect(getSetting(s.db, 'vpn.activeConfigId')).toBe(s.b);
+    expect(s.reannounces()).toBe(1);
+  });
+
+  it('does not switch when vpn.stallSwitchMinutes is 0', async () => {
+    const s = stallSetup();
+    setSetting(s.db, 'vpn.stallSwitchMinutes', 0);
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+  });
+
+  it('does not switch for a dead swarm (no seeds anywhere)', async () => {
+    const s = stallSetup();
+    s.setT('seeds_total = 0');
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+  });
+
+  it('does not switch after recent peer traffic (including downloads that already completed)', async () => {
+    const s = stallSetup();
+    s.stall.lastActivityAt = now() - 60;
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+  });
+
+  it('gives a fresh tunnel and a just-added torrent the whole window', async () => {
+    const s = stallSetup();
+    s.age(s.a, 10);
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+    s.age(s.a, 40);
+    s.setT('progress_at = ?', now() - 5 * MIN);
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+  });
+
+  it('ignores queued/paused downloads and does nothing with one config', async () => {
+    const s = stallSetup();
+    s.setT(`stage = 'queued'`);
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+    s.setT(`stage = 'stalled'`);
+    s.db.prepare('UPDATE vpn_configs SET enabled = 0 WHERE id = ?').run(s.b);
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+  });
+
+  it('gives each config one window, then stops until traffic is seen, then switches again on a later stall', async () => {
+    const s = stallSetup();
+    await s.runS();
+    expect(s.vpn.connects).toEqual(['b']);
+    // Still stalled on b after the window: every config has had its window, so no switching back to a.
+    s.age(s.b, 40);
+    await s.runS(); await s.runS();
+    expect(s.vpn.connects).toEqual(['b']);
+    expect(s.stall.gaveUp).toBe(true);
+    // Peer traffic after the switch: start afresh; a later stall switches again.
+    s.stall.lastSwitchAt = now() - 120;
+    s.stall.lastActivityAt = now() - 60;
+    await s.runS();
+    expect(s.stall.gaveUp).toBe(false);
+    expect(s.stall.tried.size).toBe(0);
+    s.stall.lastActivityAt = now() - 40 * MIN;
+    await s.runS();
+    expect(s.vpn.connects).toEqual(['b', 'a']);
+  });
+
+  it('a config that fails to connect counts as tried; the next pass moves on instead of hammering it', async () => {
+    const s = stallSetup();
+    const c = s.add('c', now() - 3600 * 12);
+    s.vpn.connect = async (name: string) => {
+      if (name === 'b') throw new VpnHttpError('handshake timed out', 502);
+      s.vpn.connects.push(name);
+      return s.vpn.status_;
+    };
+    await expect(s.runS()).rejects.toThrow('handshake timed out');
+    expect(s.stall.tried.has(s.b)).toBe(true);
+    await s.runS();
+    expect(s.vpn.connects).toEqual(['c']);
+    expect(getSetting(s.db, 'vpn.activeConfigId')).toBe(c);
+  });
+
+  it('a skipped pass (admin holds the lock, or rotated meanwhile) is not counted', async () => {
+    const s = stallSetup();
+    const token = acquireVpnLock(s.db)!;
+    await s.runS();
+    expect(s.vpn.connects).toEqual([]);
+    expect(s.stall.tried.has(s.b)).toBe(false);
+    releaseVpnLock(s.db, token);
+  });
+
+  it('mode off clears the stall attempts', async () => {
+    const s = stallSetup();
+    s.stall.tried.add(s.b); s.stall.gaveUp = true;
+    setSetting(s.db, 'vpn.mode', 'off');
+    await s.runS();
+    expect(s.stall).toMatchObject({ gaveUp: false });
+    expect(s.stall.tried.size).toBe(0);
+  });
+
+  it('Worker: a queued torrent does not mask a stalled one, and real progress records peer traffic', async () => {
+    const s = stallSetup();
+    const dl = new FakeDownloader();
+    const w = new Worker({ db: s.db, config: s.config, downloader: dl, vpn: s.vpn, log: silent, vpnEveryMs: 1e9, tickMs: 1e9 });
+    const stall = (w as unknown as { stallSwitch: ReturnType<typeof newStallSwitchState> }).stallSwitch;
+    stall.lastActivityAt = now() - 40 * MIN;
+    const q = addTorrent(s.db, 'c'.repeat(40));
+    s.db.prepare(`UPDATE torrents SET state = 'downloading', stage = 'queued', progress = 0, progress_at = ? WHERE id = ?`).run(now(), q);
+    const u = addUser(s.db, 'u');
+    const dest = addDest(s.db, { type: 's3', endpoint: 'https://s3.example.test', region: 'r', accessKeyId: 'k', secretAccessKey: 's', bucket: 'b', prefix: 'x', forcePathStyle: true });
+    for (const id of [s.t, q]) s.db.prepare(`UPDATE jobs SET state = 'downloading' WHERE id = ?`).run(addJob(s.db, u, id, dest));
+    dl.set('a'.repeat(40), { state: 'downloading', phase: 'stalled', progress: 0.3, totalSize: 1000, seeds: 2, peers: 10, seedsTotal: 150 });
+    dl.set('c'.repeat(40), { state: 'downloading', phase: 'queued', progress: 0, totalSize: 1000, seedsTotal: 150 });
+    await w.tick();
+    await w.reconcileVpn();
+    expect(s.vpn.connects).toEqual(['b']);
+    expect(dl.reannounces).toBe(1);
+    // Progress on the new tunnel records peer traffic.
+    dl.set('a'.repeat(40), { progress: 0.31 });
+    await w.tick();
+    expect(stall.lastActivityAt).toBeGreaterThan(now() - 5);
   });
 });

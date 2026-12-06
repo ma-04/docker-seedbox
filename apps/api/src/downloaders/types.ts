@@ -58,6 +58,8 @@ export interface Downloader {
   remove(ref: string, deleteData: boolean): Promise<void>;
   /** Lowercase ids of everything the downloader holds in the app's category (used to find torrents we do not track). */
   list(): Promise<string[]>;
+  /** Optional: announce every torrent to its trackers now (after the VPN tunnel changed). */
+  reannounceAll?(): Promise<void>;
 }
 
 /**

@@ -346,7 +346,7 @@ Outside `/api`, admin-only (search on only): `GET|POST|PUT|DELETE /jackett/*`, J
 
 Settings keys (defaults): `vpn.mode` (`"off"` | `"required"`, default `"off"` until a
 config exists), `vpn.rotation` (`"manual"` | `"interval"` | `"on-failure"`),
-`vpn.rotationMinutes` (360), `limits.maxActiveJobsPerUser` (5),
+`vpn.rotationMinutes` (360), `vpn.stallSwitchMinutes` (15; 0 = never), `limits.maxActiveJobsPerUser` (5),
 `limits.maxTorrentBytes` (0 = unlimited), `limits.minFreeDiskBytes` (2 GiB),
 `limits.metadataTimeoutMinutes` (30; 0 = never), `cleanup.failedGraceMinutes` (60), `cleanup.deleteRemoteOnJobDelete` (false; S3 only),
 `seeding.ratio` (0 = stop when complete), `seeding.maxMinutes` (0 = no cap; with `seeding.ratio` > 0, stop seeding after this long).
@@ -534,6 +534,12 @@ statement or one immediate transaction evaluated *after* slow work; a final self
 5b. Deleted jobs/destinations: consume `pending_deletions` (see "Deleting jobs").
 5a. Tracker lists: migrate, refresh when due, apply to the engine on change, strip extra trackers from private magnets (see "Tracker lists").
 5. VPN: apply `vpn.mode` (only when the sidecar's reported mode differs), health-check, rotate per `vpn.rotation`.
+   Stall switch (any rotation mode): when the tunnel has been up for `vpn.stallSwitchMinutes`, the worker saw no peer
+   traffic in that window (no download had speed, progress, metadata or completed; an in-memory clock, not
+   `progress_at`, which restarts on queue/pause/engine blips) and a torrent with seeds in its swarm has been fetching
+   (stage metadata/downloading/stalled) for the whole window, connect the next untried enabled config and ask the engine
+   to reannounce. Some VPN servers pass tracker traffic but block peer connections; this moves off them. A config that
+   fails to connect counts as tried. Once every enabled config has had a window it stops until a download moves again.
 Crash-safe: all state lives in SQLite; on boot, `uploading` jobs restart their upload.
 
 ### Download stage

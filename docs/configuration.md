@@ -66,6 +66,7 @@ Open **Admin** after logging in as a member of `admins`.
 | `vpn.mode` | `off` until a config exists | `required` blocks all torrent traffic unless the tunnel is up (kill switch). |
 | `vpn.rotation` | `manual` | `manual`, `interval` or `on-failure`. |
 | `vpn.rotationMinutes` | 360 | Interval for `interval` rotation. |
+| `vpn.stallSwitchMinutes` | 15 | Switch to another enabled config when no download received any data for this long although a download's swarm has seeds (some VPN servers pass web traffic but block peer connections). Applies in every rotation mode; after each enabled config has had one window it stops until a download moves again. Keep it below `limits.metadataTimeoutMinutes`. 0 = never. |
 | `limits.maxActiveJobsPerUser` | 5 | Per-user concurrency (overridable per user). |
 | `limits.maxTorrentBytes` | 0 | Reject larger torrents; 0 = unlimited. |
 | `limits.minFreeDiskBytes` | 2 GiB | Refuse new downloads below this free space. |

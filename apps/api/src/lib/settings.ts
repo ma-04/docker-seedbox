@@ -6,6 +6,10 @@ export const SETTING_DEFAULTS = {
   'vpn.rotation': 'manual' as 'manual' | 'interval' | 'on-failure',
   'vpn.rotationMinutes': 360,
   'vpn.activeConfigId': null as number | null,
+  // Switch to another enabled config when no download progressed for this long although their swarms have seeds
+  // (a VPN server that blocks peer traffic). 0 = never. Independent of vpn.rotation. Keep it below
+  // limits.metadataTimeoutMinutes, or a magnet stuck on such a server fails before the switch can save it.
+  'vpn.stallSwitchMinutes': 15,
   'limits.maxActiveJobsPerUser': 5,
   'limits.maxTorrentBytes': 0,
   'limits.minFreeDiskBytes': 2 * 1024 ** 3,
