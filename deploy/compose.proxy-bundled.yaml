@@ -17,7 +17,7 @@ services:
       LETSENCRYPT_EMAIL: ${ACME_EMAIL:-}
 
   nginx-proxy:
-    image: nginxproxy/nginx-proxy:1.11.6-alpine@sha256:99376e95c8754547213d411222a2c4dca046d974e753ae2a1c9aef09b2c03364
+    image: nginxproxy/nginx-proxy:1.11.8-alpine@sha256:d2223998c0d7556a7f1a7cddfca5acd181635e0aae4ea574540785cc304f81c9
     container_name: ${COMPOSE_PROJECT_NAME:-seedbox}-nginx-proxy
     restart: unless-stopped
     ports:
@@ -40,7 +40,7 @@ services:
     cap_add: [NET_BIND_SERVICE, SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER]
 
   acme-companion:
-    image: nginxproxy/acme-companion:2.8@sha256:e3c5fb08bf623ae93dbc945d78fe50040c1fa107ddf59f7ee04ba6a61f34cbc1
+    image: nginxproxy/acme-companion:2.8@sha256:175bf2fd624e729cb6d6380f980a5f6929c187ff401a8c2c3e654fbc49923cc7
     restart: unless-stopped
     depends_on: [nginx-proxy]
     environment:
