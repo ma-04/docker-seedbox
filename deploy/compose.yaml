@@ -36,7 +36,7 @@ services:
   # first start, whichever container happens to touch a volume first. `library` is world-readable
   # (the gateway runs as nginx, uid 101, and serves it read-only).
   init:
-    image: busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+    image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
     restart: "no"
     user: "0:0"
     command:
@@ -279,7 +279,7 @@ services:
   # UI at https://APP_HOST/jackett/ through the api (admin-only passthrough). Upstream image, pinned by digest, run as
   # uid 1000 without s6/root, with a read-only root filesystem and no capabilities.
   jackett-init:   # one-shot, root: the config volume must belong to uid 1000 before Jackett (not root) starts
-    image: busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+    image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
     profiles: ["search"]
     restart: "no"
     user: "0:0"
@@ -292,7 +292,7 @@ services:
     logging: *logging
 
   jackett:
-    image: lscr.io/linuxserver/jackett:0.24.3047@sha256:f311762e5549286f71c281f2772125908e5fce73a28445b3f28d01bcf579c867
+    image: lscr.io/linuxserver/jackett:0.25.242@sha256:7d685cbbafe9b8a65ebfb120916927b5bf103e90053bb29e5a04d78ac5753425
     profiles: ["search"]
     restart: unless-stopped
     network_mode: service:vpn
